@@ -1,7 +1,11 @@
 import { openai } from '@ai-sdk/openai'
 
-/** Cheapest OpenAI chat model for extraction / summaries. */
-export const CHAT_MODEL_ID = 'gpt-5-nano'
+/**
+ * Cheapest OpenAI chat model for extraction / summaries.
+ * gpt-5-nano was shut down on 2026-12-11; gpt-6-luna is OpenAI's listed replacement
+ * (https://platform.openai.com/docs/deprecations).
+ */
+export const CHAT_MODEL_ID = 'gpt-6-luna'
 
 /**
  * One tier up — for judgment calls where nano's inconsistency actually shows: FAQ
@@ -11,7 +15,8 @@ export const CHAT_MODEL_ID = 'gpt-5-nano'
  * *app* asks for at sign-up). These calls only run on out-of-flow messages — not every
  * turn, unlike field extraction — so the extra cost/latency is worth the reliability.
  */
-export const CHAT_MODEL_PRECISE_ID = 'gpt-5-mini'
+// gpt-5-mini was shut down on 2026-12-11; gpt-6.1-terra is OpenAI's listed replacement.
+export const CHAT_MODEL_PRECISE_ID = 'gpt-6.1-terra'
 
 /** Matches pgvector column vector(1536). */
 export const EMBEDDING_MODEL_ID = 'text-embedding-3-small'
