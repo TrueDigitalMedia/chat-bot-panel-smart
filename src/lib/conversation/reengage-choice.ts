@@ -8,6 +8,9 @@ import type { Lead, LeadStatus } from '@/types/lead'
 export const REENGAGE_CALLBACK_CONTINUE = 'reengage:continue'
 export const REENGAGE_CALLBACK_STOP = 'reengage:stop'
 
+const STOP_CONFIRMATION_TEXT =
+  'Entendido, no hay problema 🙏. No te seguiremos contactando por este proceso. Si cambias de opinión, escríbenos aquí para retomarlo.'
+
 export function isReengageCallback(callbackData: string | undefined): boolean {
   return callbackData === REENGAGE_CALLBACK_CONTINUE || callbackData === REENGAGE_CALLBACK_STOP
 }
@@ -31,6 +34,23 @@ export async function handleReengageChoice(
   callbackData: string,
   correlationId: string,
 ): Promise<void> {
+  // A lead closed for silent inactivity (not an opt-out) is `abandono`, which is terminal,
+  // so without this a "Continuar" tap on a recontact template got the support redirect
+  // instead of their pending question. Revive first, then fall through to the normal
+  // continue path; a "No, gracias" tap from the same lead is recorded as an opt-out.
+  if (callbackData === REENGAGE_CALLBACK_CONTINUE) {
+    const { reviveIdleAbandonedPhase1 } = await import('@/lib/db/leads')
+    const revived = await reviveIdleAbandonedPhase1(lead)
+    if (revived) lead = revived
+  } else if (callbackData === REENGAGE_CALLBACK_STOP) {
+    const { markIdleAbandonedPhase1Declined } = await import('@/lib/db/leads')
+    if (await markIdleAbandonedPhase1Declined(lead)) {
+      await cancelPendingRecontact(lead.id).catch(() => {})
+      await sendText(lead, STOP_CONFIRMATION_TEXT, { bypassSuppression: true })
+      return
+    }
+  }
+
   if (isTerminal(lead.leadStatus as LeadStatus)) {
     await sendText(lead, supportRedirect())
     return
@@ -52,11 +72,7 @@ export async function handleReengageChoice(
     await transitionLead(lead.id, 'abandono', reason, correlationId)
     // bypassSuppression: transitionLead just suppressed this contact (§3.2); the one-time
     // confirmation of their own "stop" still needs to go through.
-    await sendText(
-      lead,
-      'Entendido, no hay problema 🙏. No te seguiremos contactando por este proceso. Si cambias de opinión, escríbenos aquí para retomarlo.',
-      { bypassSuppression: true },
-    )
+    await sendText(lead, STOP_CONFIRMATION_TEXT, { bypassSuppression: true })
     return
   }
 
