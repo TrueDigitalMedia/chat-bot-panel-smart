@@ -13,6 +13,12 @@ interface ExtractionResult<T> {
   ok: boolean
   value?: T
   correlationId: string
+  /**
+   * True when the miss came from the model call itself failing (API error, retired
+   * model, outage) rather than the model answering "no value here". Callers can use it
+   * to fall back to the raw text instead of re-asking a question the user did answer.
+   */
+  modelError?: boolean
 }
 
 const FIELD_SCHEMAS = {
@@ -192,6 +198,6 @@ export async function extractField(
       correlationId,
       error: String(err),
     }).catch(() => {})
-    return { ok: false, correlationId }
+    return { ok: false, correlationId, modelError: true }
   }
 }

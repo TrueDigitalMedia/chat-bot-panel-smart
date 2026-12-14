@@ -23,6 +23,7 @@ import { proceedAfterShopperYes, handlePhoneCapture, needsPhoneCapture } from '.
 import { isMinorAge } from '../age-eligibility'
 import type { Lead } from '@/types/lead'
 import { NON_COLUMN_SCORING_FIELDS as NON_COLUMN_SCORING_FIELDS_LIST } from '@/types/lead'
+import { fallbackFullName } from '../full-name-fallback'
 
 import type { ChannelRecipient } from '@/types/channel'
 import type { InlineKeyboardButton } from '@/types/telegram'
@@ -458,6 +459,16 @@ export async function handlePhase1(
             field: question.fieldName,
           })
           fieldValue = messageText.trim()
+        } else if (
+          question.fieldName === 'fullName' &&
+          result.modelError &&
+          fallbackFullName(messageText) !== null
+        ) {
+          // The model call failed (outage / retired model) — not a "no name here" verdict.
+          // A plain name must not get "No te entendí": on 2026-12-11 a retired model made
+          // every lead stall at this question. Questions/complaints still fall through.
+          console.warn('[phase-1] extraction failed — using raw text for fullName', { leadId: lead.id })
+          fieldValue = fallbackFullName(messageText) as string
         } else if (question.fieldName === 'email' && /.+@.+\..+/.test(messageText.trim())) {
           // A transient model failure (e.g. AI_NoObjectGeneratedError) must not reject a
           // well-formed email — the schema's own check is z.string().email(), so a basic

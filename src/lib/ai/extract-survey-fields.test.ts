@@ -71,3 +71,18 @@ describe('extractField — non-deterministic fields still use the model', () => 
     expect(res).toMatchObject({ ok: true, value: 7 })
   })
 })
+
+describe('extractField — modelError flag', () => {
+  it('flags a failed model call (e.g. a retired model) so callers can fall back', async () => {
+    generateObject.mockRejectedValue(new Error('AI_APICallError: The model `x` has been deprecated'))
+    const res = await extractField('fullName', 'Erick Mejia')
+    expect(res).toMatchObject({ ok: false, modelError: true })
+  })
+
+  it('does not flag a "no value" answer from the model', async () => {
+    generateObject.mockResolvedValue({ object: { value: null }, usage: {} })
+    const res = await extractField('fullName', 'Que es nombre y apellido')
+    expect(res.ok).toBe(false)
+    expect(res.modelError).toBeUndefined()
+  })
+})
