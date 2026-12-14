@@ -225,6 +225,63 @@ export async function reviveAbandonedLinkSent(lead: Lead): Promise<Lead | null> 
 }
 
 /**
+ * Silent phase-1 drop-offs: the lead stopped answering and was closed by the inactivity
+ * job, without ever asking us to stop. Unlike OPT_OUT_STATUS_REASONS these are not a
+ * refusal, so an explicit "Continuar" tap on a recontact template may bring them back.
+ */
+export const PHASE1_IDLE_ABANDON_REASONS = new Set(['idle_no_recontact', 're_engagement_exhausted'])
+
+function isIdleAbandonedPhase1(lead: Lead): boolean {
+  return (
+    lead.leadStatus === 'abandono' &&
+    lead.currentPhase === 1 &&
+    PHASE1_IDLE_ABANDON_REASONS.has(lead.statusReason ?? '')
+  )
+}
+
+/**
+ * Puts a silently abandoned phase-1 lead back to `incomplete` at the same survey step,
+ * keeping every answer they already gave. Only for an explicit "Continuar" tap on a
+ * recontact template (reengage-choice.ts) — e.g. the 2026-12 recontact of leads stuck at
+ * the name question by the retired-model outage. Bypasses the state machine deliberately,
+ * same as reviveDeclinedLead/reviveAbandonedLinkSent. Returns null when not applicable.
+ */
+export async function reviveIdleAbandonedPhase1(lead: Lead): Promise<Lead | null> {
+  if (!isIdleAbandonedPhase1(lead)) return null
+  const [revived] = await db
+    .update(leads)
+    .set({ leadStatus: 'incomplete', statusReason: null, updatedAt: new Date() })
+    .where(eq(leads.id, lead.id))
+    .returning()
+  return revived as Lead
+}
+
+/**
+ * Records a "No, gracias" tap from a silently abandoned phase-1 lead as an explicit
+ * opt-out: the status stays `abandono` (no transition exists out of it), only the reason
+ * changes to one in OPT_OUT_STATUS_REASONS, and the contact is added to the persistent
+ * send-suppression list, same as transitionLead does for opt-out reasons. Returns false
+ * when not applicable.
+ */
+export async function markIdleAbandonedPhase1Declined(lead: Lead): Promise<boolean> {
+  if (!isIdleAbandonedPhase1(lead)) return false
+  const reason = 're_engagement_declined'
+  await db
+    .update(leads)
+    .set({ statusReason: reason, updatedAt: new Date() })
+    .where(eq(leads.id, lead.id))
+  await import('./suppressions')
+    .then(({ suppressRecipient }) =>
+      suppressRecipient(
+        { channel: lead.channel, channelUserId: lead.channelUserId, phoneNumber: lead.phoneNumber },
+        { reason, source: 'reengage_decline', leadId: lead.id },
+      ),
+    )
+    .catch((err) => console.error('[suppressions] idle-abandoned decline suppress failed', { leadId: lead.id, err: String(err) }))
+  return true
+}
+
+/**
  * Applies a phone number recovered via missing-phone-recovery.ts (a WhatsApp lead stuck
  * at link_sent/abandono because Twilio sent a BSUID instead of a real phone number — see
  * phone.ts's channelRequiresPhonePrompt) and puts the lead back at `link_sent` so the
