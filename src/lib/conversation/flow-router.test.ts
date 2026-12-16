@@ -562,6 +562,14 @@ describe('routeMessage — free-text opt-out', () => {
     expect(handlePhase1).toHaveBeenCalledWith(lead, 'mi email es contacto@empresa.com', undefined, 'corr-1')
   })
 
+  it('routes an email domain-suggestion tap to phase 1 as a button answer', async () => {
+    const lead = makeLead({ leadStatus: 'incomplete', currentPhase: 1 })
+
+    await routeMessage(lead, makeInbound({ callbackData: 'email:juanperez@gmail.com' }), 'corr-1')
+
+    expect(handlePhase1).toHaveBeenCalledWith(lead, '', 'email:juanperez@gmail.com', 'corr-1')
+  })
+
   it('never spends an AI call on ordinary text with no opt-out-adjacent keywords', async () => {
     const lead = makeLead({ leadStatus: 'incomplete', currentPhase: 1 })
 
