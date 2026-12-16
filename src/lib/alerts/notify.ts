@@ -10,7 +10,7 @@ import { OPS_ALERT_CALL_TYPE, OPS_HEALTH_CONFIG, type OpsAlert } from './ops-hea
 /** Twilio Content template for alerts — needed to reach an admin outside the 24h window. */
 export const OPS_ALERT_TEMPLATE = 'ops_alert'
 
-/** ALERT_WHATSAPP_TO → E.164 numbers ("+34 647 10 40 63, +17543022067" → ["+34647104063", "+17543022067"]). */
+/** ALERT_WHATSAPP_TO → E.164 numbers ("+34 600 00 00 01, 573000000003" → ["+34600000001", "+573000000003"]). */
 export function parseAlertRecipients(raw: string | undefined): string[] {
   if (!raw) return []
   return raw

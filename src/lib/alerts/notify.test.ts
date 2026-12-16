@@ -34,10 +34,10 @@ beforeEach(() => {
 
 describe('parseAlertRecipients', () => {
   it('normalizes a comma-separated list to E.164', () => {
-    expect(parseAlertRecipients('+34 647 10 40 63, +1 (754) 302-2067,31737330444')).toEqual([
-      '+34647104063',
-      '+17543022067',
-      '+31737330444',
+    expect(parseAlertRecipients('+34 600 00 00 01, +1 (555) 010-0002,573000000003')).toEqual([
+      '+34600000001',
+      '+15550100002',
+      '+573000000003',
     ])
   })
 
@@ -60,13 +60,13 @@ describe('filterRecentlySent', () => {
 
 describe('sendOpsAlerts', () => {
   it('sends one message per recipient with every alert, and records each key', async () => {
-    envMock.ALERT_WHATSAPP_TO = '+34647104063,+17543022067'
+    envMock.ALERT_WHATSAPP_TO = '+34600000001,+15550100002'
 
     const result = await sendOpsAlerts([AI, WA])
 
     expect(sendWhatsAppTemplateOrText).toHaveBeenCalledTimes(2)
     const [to, template, text, vars] = sendWhatsAppTemplateOrText.mock.calls[0]
-    expect(to).toBe('+34647104063')
+    expect(to).toBe('+34600000001')
     expect(template).toBe('ops_alert')
     expect(text).toContain(AI.message)
     expect(text).toContain(WA.message)
@@ -77,7 +77,7 @@ describe('sendOpsAlerts', () => {
   })
 
   it('does nothing when there are no alerts', async () => {
-    envMock.ALERT_WHATSAPP_TO = '+34647104063'
+    envMock.ALERT_WHATSAPP_TO = '+34600000001'
     await sendOpsAlerts([])
     expect(sendWhatsAppTemplateOrText).not.toHaveBeenCalled()
     expect(logCall).not.toHaveBeenCalled()
