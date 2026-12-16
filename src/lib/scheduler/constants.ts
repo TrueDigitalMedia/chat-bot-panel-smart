@@ -34,7 +34,7 @@ export const REENGAGEMENT_CADENCE_SECONDS = [
  * the a2/a3 templates recreated and re-approved — they were deleted from Meta on
  * 2026-09-16.
  */
-export const MAX_REENGAGEMENT_ATTEMPTS = 1
+export const MAX_REENGAGEMENT_ATTEMPTS: number = 1
 
 /**
  * Phases that get the recontact nudge while recontact is on. Every other phase is closed
