@@ -16,12 +16,28 @@ import * as meta from '@/lib/whatsapp/providers/meta/send'
 import * as twilio from '@/lib/whatsapp/providers/twilio/send'
 import { getApprovedTemplate } from '@/lib/whatsapp/providers/twilio/templates'
 import { isTwilioOptOutError } from '@/lib/whatsapp/providers/twilio/errors'
+import { logCall } from '@/lib/db/call-log'
+import { generateCorrelationId } from '@/lib/correlation'
+
+/** system_call_logs.call_type for a failed WhatsApp send — counted by the ops-health job. */
+export const WHATSAPP_SEND_CALL_TYPE = 'whatsapp_send'
+/** Error prefix for an opt-out bounce (21610): expected, so ops-health doesn't count it. */
+export const WHATSAPP_OPT_OUT_ERROR_PREFIX = 'opt_out'
 
 async function logSendFailure(fn: string, channelUserId: string, err: unknown): Promise<void> {
   console.error(`[whatsapp:send] ${fn} failed`, {
     channelUserId,
     error: err instanceof Error ? err.message : String(err),
   })
+  // Record the failure so the ops-health job can alert when WhatsApp sends start failing
+  // in bulk (expired token, provider outage). Successful sends aren't logged here — the
+  // job divides by conversation_messages' outbound rows, which are written either way.
+  const message = err instanceof Error ? err.message : String(err)
+  await logCall({
+    callType: WHATSAPP_SEND_CALL_TYPE,
+    correlationId: generateCorrelationId(),
+    error: `${isTwilioOptOutError(err) ? WHATSAPP_OPT_OUT_ERROR_PREFIX : fn}: ${message}`.slice(0, 500),
+  }).catch(() => {})
   // Twilio 21610 = recipient unsubscribed. Record it so the re-engage cadence stops
   // firing nudges that just bounce (dynamic import: this transport module must not
   // pull the conversation/state-machine graph in at load time).
