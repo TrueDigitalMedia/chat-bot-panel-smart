@@ -8,6 +8,7 @@ import {
   reengagementDelaySeconds,
   REENGAGE_OUTBOUND_CEILING,
   RECONTACT_DISABLED,
+  RECONTACT_PHASES,
   SILENT_ABANDON_ATTEMPT_NUMBER,
   SILENT_ABANDON_DELAY_SECONDS,
 } from './constants'
@@ -140,7 +141,11 @@ export async function cancelPendingRecontact(leadId: string): Promise<void> {
  */
 export async function scheduleRecontact(leadId: string, correlationId: string): Promise<void> {
   const [lead] = await db
-    .select({ leadStatus: leads.leadStatus, currentPhase: leads.currentPhase })
+    .select({
+      leadStatus: leads.leadStatus,
+      currentPhase: leads.currentPhase,
+      reEngagementConsentAccepted: leads.reEngagementConsentAccepted,
+    })
     .from(leads)
     .where(eq(leads.id, leadId))
   if (!lead) return
@@ -149,11 +154,19 @@ export async function scheduleRecontact(leadId: string, correlationId: string): 
 
   if (isTerminal(lead.leadStatus as LeadStatus)) return
 
-  // Recontact switched off: never arm a nudge, just the silent close-out so the lead
-  // doesn't sit in `incomplete` forever. Checked before the outbound ceiling on purpose —
-  // a lead buried in unanswered outbound is exactly one we still want closed out, and
-  // this path sends nothing, so the ceiling (a send guard) has nothing to guard against.
-  if (RECONTACT_DISABLED) {
+  // The nudge goes out only when recontact is on, the lead's phase is one that gets it
+  // (RECONTACT_PHASES — phase 1 only), the lead accepted being recontacted, and they are
+  // not already buried in unanswered outbound (the job's stopForOutboundCeiling enforces
+  // the same ceiling for anything already in flight). Every other idle lead still needs
+  // to be closed out, or it would sit in `incomplete` forever: arm the silent close-out,
+  // which sends nothing.
+  const nudge =
+    !RECONTACT_DISABLED &&
+    RECONTACT_PHASES.has(lead.currentPhase) &&
+    lead.reEngagementConsentAccepted === true &&
+    (await countOutboundSinceLastInbound(leadId)) < REENGAGE_OUTBOUND_CEILING
+
+  if (!nudge) {
     await scheduleJob(
       leadId,
       lead.currentPhase,
@@ -169,12 +182,6 @@ export async function scheduleRecontact(leadId: string, correlationId: string): 
     })
     return
   }
-
-  // Don't arm another nudge cadence for a lead already buried in unanswered outbound —
-  // stop the spaced burst at the source instead of after the job has already sent one.
-  // The job itself (stopForOutboundCeiling) still enforces the same ceiling for any
-  // cadence already in flight.
-  if ((await countOutboundSinceLastInbound(leadId)) >= REENGAGE_OUTBOUND_CEILING) return
 
   const delay = reengagementDelaySeconds(1)
   await scheduleJob(leadId, lead.currentPhase, 1, delay, 're-engage').catch((err) => {

@@ -16,6 +16,7 @@ import {
   RE_ENGAGEMENT_FINAL_TIMEOUT_SECONDS,
   REENGAGE_OUTBOUND_CEILING,
   RECONTACT_DISABLED,
+  RECONTACT_PHASES,
 } from '@/lib/scheduler/constants'
 import { getNextMessageVariant, resolveMessagePool } from '@/lib/scheduler/messages'
 import { countOutboundSinceLastInbound } from '@/lib/db/conversation-messages'
@@ -299,7 +300,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // already stop the send — 0 >= 0 — but it would also leave the lead in limbo, with
     // no nudge coming and no close-out scheduled. Route it to the silent close-out that
     // replaced this path instead.
-    if (RECONTACT_DISABLED) {
+    //
+    // Same for a lead whose current phase doesn't get the nudge (RECONTACT_PHASES): the
+    // job is re-armed on every turn so this only happens on a race with a phase change.
+    if (RECONTACT_DISABLED || !RECONTACT_PHASES.has(lead.currentPhase)) {
       return closeOutSilently(lead, payload, correlationId)
     }
 
