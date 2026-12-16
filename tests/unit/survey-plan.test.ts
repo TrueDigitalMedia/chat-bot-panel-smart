@@ -130,3 +130,25 @@ describe('resolveSurveyQuestions — cross-country isolation', () => {
     expect(mexico).not.toContain('cars') // CAM-only
   })
 })
+
+describe('resolveSurveyQuestions — per-country question wording', () => {
+  const scheduleText = (country: string | null) =>
+    resolveSurveyQuestions(country).find((q) => q.fieldName === 'contactSchedule')?.text ?? ''
+
+  it('México asks the contact schedule with the active-line notice', () => {
+    expect(scheduleText('México')).toContain('¿En qué horario del día puedes ser contactado/a?')
+    expect(scheduleText('México')).toContain('línea esté activa')
+  })
+
+  it('other countries keep the shared wording without the notice', () => {
+    for (const country of ['Guatemala', 'Ecuador', null]) {
+      expect(scheduleText(country)).toBe('¿En qué horario del día puedes ser contactado/a?')
+    }
+  })
+
+  it('the override changes only the text — buttons stay shared', () => {
+    const mx = resolveSurveyQuestions('México').find((q) => q.fieldName === 'contactSchedule')
+    const gt = resolveSurveyQuestions('Guatemala').find((q) => q.fieldName === 'contactSchedule')
+    expect(mx?.buttons).toEqual(gt?.buttons)
+  })
+})

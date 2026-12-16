@@ -11,7 +11,8 @@ import { getCountryConfig } from '@/lib/countries/registry'
 export function resolveSurveyQuestions(country: string | null | undefined): SurveyQuestion[] {
   const cfg = getCountryConfig(country)
   const combined = [...SHARED_PREFIX, ...cfg.scoringQuestions, ...SHARED_SUFFIX]
-  return combined.map((q, i) => ({ ...q, index: i + 1 }))
+  const overrides = cfg.questionTextOverrides ?? {}
+  return combined.map((q, i) => ({ ...q, text: overrides[q.fieldName] ?? q.text, index: i + 1 }))
 }
 
 /** Single source of truth for the survey's total question count for a given country. */
