@@ -107,7 +107,7 @@ async function createContent(tpl: TemplateConfig, auth: string): Promise<string>
       : { 'twilio/text': { body: tpl.body } }
 
   const variables = tpl.variables?.length
-    ? Object.fromEntries(tpl.variables.map((v) => [v, 'sample']))
+    ? Object.fromEntries(tpl.variables.map((v) => [v, tpl.variableSamples?.[v] ?? 'sample']))
     : undefined
 
   const res = await fetch('https://content.twilio.com/v1/Content', {
