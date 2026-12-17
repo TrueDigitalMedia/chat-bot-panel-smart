@@ -52,10 +52,9 @@ vi.mock('@/lib/db/conversation-messages', () => ({
 }))
 vi.mock('@/lib/correlation', () => ({ generateCorrelationId: () => 'corr-1' }))
 
-// Prod runs with MAX_REENGAGEMENT_ATTEMPTS = 0 (recontact off since 2026-09-16, Meta
-// spam alert). The nudge branch still exists and must keep working if it's switched back
-// on, so the value is togglable here rather than letting the prod 0 silently delete that
-// coverage: the nudge cases below run at 1, the silent_abandon cases at 0.
+// Prod runs with MAX_REENGAGEMENT_ATTEMPTS = 1, phase 1 only (turned back on 2026-12-16
+// after being off since 2026-09-16). The fully-off regime must keep working too, so the
+// value is togglable here: the nudge cases below run at 1, the silent_abandon cases at 0.
 const regime = vi.hoisted(() => ({ maxAttempts: 1 }))
 vi.mock('@/lib/scheduler/constants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/scheduler/constants')>()
@@ -223,18 +222,18 @@ describe('POST /api/jobs/re-engage', () => {
     expect(sendText).not.toHaveBeenCalled()
   })
 
-  it('re-engage: resolves the message pool from the lead\'s current status (link_sent → phase2 pool) and arms the give-up timer under the fresh currentPhase', async () => {
-    dbMock.select.mockReturnValue(selectChain([{ ...BASE_LEAD, leadStatus: 'link_sent', currentPhase: 2 }]))
-    getNextMessageVariant.mockResolvedValue({ text: '¿Ya descargaste la app?', variantOrder: 1 })
+  it('re-engage: sends the phase-1 nudge with Continue/Stop and arms the give-up timer under the fresh currentPhase', async () => {
+    dbMock.select.mockReturnValue(selectChain([{ ...BASE_LEAD, leadStatus: 'incomplete', currentPhase: 1 }]))
+    getNextMessageVariant.mockResolvedValue({ text: '¿Continuamos con tu inscripción?', variantOrder: 2 })
 
     const res = await POST(fakeRequest({ leadId: 'lead-1', phase: 1, attemptNumber: 1, action: 're-engage' }))
     const body = await res.json()
 
-    expect(getNextMessageVariant).toHaveBeenCalledWith('lead-1', 1, 'phase2_link_reminder')
+    expect(getNextMessageVariant).toHaveBeenCalledWith('lead-1', 1, 'phase1_reengage')
     expect(sendTemplateOrKeyboard).toHaveBeenCalledWith(
       expect.anything(),
-      'phase2_link_reminder_a1_v1',
-      '¿Ya descargaste la app?',
+      'phase1_reengage_a1_v2',
+      '¿Continuamos con tu inscripción?',
       [
         [
           { text: '✅ Sí, quiero continuar', callback_data: 'reengage:continue' },
@@ -242,11 +241,21 @@ describe('POST /api/jobs/re-engage', () => {
         ],
       ],
     )
-    // Single-attempt cadence: no 2nd nudge is chained; the give-up timer is armed
-    // under the freshly-read currentPhase (2), not payload.phase (1).
-    expect(scheduleJob).toHaveBeenCalledWith('lead-1', 2, 96, expect.any(Number), 're_engagement_timeout')
+    // Single-attempt cadence: no 2nd nudge is chained, only the give-up timer.
+    expect(scheduleJob).toHaveBeenCalledWith('lead-1', 1, 96, expect.any(Number), 're_engagement_timeout')
     expect(scheduleJob).not.toHaveBeenCalledWith('lead-1', expect.anything(), 2, expect.anything(), 're-engage')
     expect(body.outcome).toBe('sent_final_awaiting_response')
+  })
+
+  it('re-engage: a lead that moved past phase 1 is closed out silently, never nudged (phase-1-only recontact)', async () => {
+    dbMock.select.mockReturnValue(selectChain([{ ...BASE_LEAD, leadStatus: 'link_sent', currentPhase: 2 }]))
+
+    const res = await POST(fakeRequest({ leadId: 'lead-1', phase: 1, attemptNumber: 1, action: 're-engage' }))
+
+    expect(sendTemplateOrKeyboard).not.toHaveBeenCalled()
+    expect(getNextMessageVariant).not.toHaveBeenCalled()
+    expect(transitionLead).toHaveBeenCalledWith('lead-1', 'abandono', 'idle_no_recontact', 'corr-1')
+    expect(await res.json()).toMatchObject({ outcome: 'marked_abandono_silently' })
   })
 
   it('re-engage: schedules a re_engagement_timeout instead of abandoning synchronously after the single nudge', async () => {

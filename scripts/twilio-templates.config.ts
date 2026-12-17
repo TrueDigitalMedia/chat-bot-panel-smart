@@ -1,5 +1,5 @@
 /**
- * Source of truth for the 12 WhatsApp templates that need Meta approval — the messages
+ * Source of truth for the 13 WhatsApp templates that need Meta approval — the messages
  * genuinely business-initiated (a cron job or an external webhook, not a reply to a
  * fresh inbound message). Body text here is already corrected: no false urgency/
  * scarcity language ("última oportunidad", "expira pronto", the 🚨 emoji), and
@@ -156,5 +156,14 @@ export const TEMPLATES: TemplateConfig[] = [
     logicalId: 'registration_code_delayed',
     category: 'UTILITY',
     body: 'Tu código de registro está tardando más de lo esperado en llegar. No te preocupes, nuestro equipo se pondrá en contacto contigo para ayudarte a completar tu registro.',
+  },
+  // Internal ops alert to the admins in ALERT_WHATSAPP_TO (api/jobs/ops-health). A
+  // template so it reaches an admin who hasn't written to the bot in the last 24h; the
+  // job flattens the alert text into {{1}} (no newlines allowed in variables).
+  {
+    logicalId: 'ops_alert',
+    category: 'UTILITY',
+    body: 'Alerta del sistema PanelSmart: {{1}}',
+    variables: ['1'],
   },
 ]

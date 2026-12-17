@@ -214,12 +214,23 @@ function mexicoValidatePhone(raw: string): { ok: boolean; normalized: string | n
   return { ok: true, normalized: `+52${digits}` }
 }
 
+/**
+ * México has very low phone contactability after the lead is captured: the team calls in
+ * the chosen slot and the line is off or out of service. The contact-schedule question
+ * tells the lead up front that the line has to be active in that slot.
+ */
+export const MEXICO_CONTACT_SCHEDULE_TEXT =
+  '¿En qué horario del día puedes ser contactado/a?\n\n' +
+  '📞 Importante: asegúrate de que tu línea esté activa y disponible en ese horario, ya que ' +
+  'nuestro equipo te llamará para validar tu registro.'
+
 export const mexicoConfig: CountryConfig = {
   country: 'México',
   nseLevels: ['AB', 'C+', 'C', 'D+', 'D/E'],
   geoHierarchy: MEXICO_GEO_HIERARCHY,
   scoringQuestions: MEXICO_SCORING_QUESTIONS,
   screeningIndustries: MEXICO_SCREENING_INDUSTRIES,
+  questionTextOverrides: { contactSchedule: MEXICO_CONTACT_SCHEDULE_TEXT },
   legalLinks: {
     terms: 'https://www.panelsmart-mexico.com/terminos-y-condiciones',
     privacyPolicy: 'https://www.panelsmart-mexico.com/politica-de-privacidad',

@@ -82,6 +82,12 @@ const envSchema = z.object({
   /** Auth secret for Vercel Cron's callback to the hourly abandoned-conversation sweep
    *  (jobs/panel-smart-abandoned-sync) — Vercel sends this as `Authorization: Bearer <value>`. */
   CRON_SECRET: z.string().min(1).optional(),
+
+  /** Ops alerts (jobs/ops-health): comma-separated E.164 numbers that get the WhatsApp alert. */
+  ALERT_WHATSAPP_TO: z.string().min(1).optional(),
+  /** healthchecks.io ping URL — the email backup when WhatsApp itself is down, and the
+   *  dead-man's switch when the ops-health job stops running at all. */
+  HEALTHCHECKS_PING_URL: z.string().url().optional(),
 })
 
 function validateEnv() {

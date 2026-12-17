@@ -17,7 +17,14 @@ import {
 import { validateCountryGeoField, isSupportedGeoCountry } from '@/lib/geo/country-catalog'
 import { sendSurveyQuestion } from '../send-survey-question'
 import { matchButtonChoice } from '../match-button-choice'
-import { resolveEmail, isNoEmailAnswer, NO_EMAIL_HELP } from '../email-answer'
+import {
+  resolveEmail,
+  isNoEmailAnswer,
+  NO_EMAIL_HELP,
+  bareEmailLocalPart,
+  buildEmailDomainSuggestion,
+  emailFromCallback,
+} from '../email-answer'
 import { interpretButtonAnswer } from '../interpret-button-answer'
 import { proceedAfterShopperYes, handlePhoneCapture, needsPhoneCapture } from '../phone-capture'
 import { isMinorAge } from '../age-eligibility'
@@ -386,8 +393,13 @@ export async function handlePhase1(
             : raw
     }
   } else {
+    // A tap on one of the domain-suggestion buttons ("email:juan@gmail.com") answers the
+    // email question directly — it arrives with empty text, so it must be read before the
+    // empty-text re-ask below.
+    const tappedEmail = question.fieldName === 'email' ? emailFromCallback(callbackData) : null
+
     // Free-text: ignore empty / stray button callbacks — just re-ask
-    if (!messageText.trim()) {
+    if (!tappedEmail && !messageText.trim()) {
       await sendSurveyQuestion(to, idx, lead.id, { retry: true })
       return
     }
@@ -396,7 +408,10 @@ export async function handlePhase1(
     // correo" with a how-to-get-one message instead of looping "no te entendí". A real
     // address is required — email is never stored null.
     let emailResolved = false
-    if (question.fieldName === 'email') {
+    if (tappedEmail) {
+      fieldValue = tappedEmail
+      emailResolved = true
+    } else if (question.fieldName === 'email') {
       if (isNoEmailAnswer(messageText)) {
         await sendText(to, NO_EMAIL_HELP)
         await sendSurveyQuestion(to, idx, lead.id)
@@ -406,6 +421,20 @@ export async function handlePhase1(
       if (salvaged) {
         fieldValue = salvaged
         emailResolved = true
+      } else {
+        // Only the part before the "@" ("juanperez"): offer the common domains instead
+        // of "no te entendí". The suggestion itself asks for the full address if it's
+        // another provider, so the question is not re-sent.
+        const local = bareEmailLocalPart(messageText)
+        if (local) {
+          const suggestion = buildEmailDomainSuggestion(local)
+          if (suggestion.buttons.length) {
+            await sendInlineKeyboard(to, suggestion.text, suggestion.buttons)
+          } else {
+            await sendText(to, suggestion.text)
+          }
+          return
+        }
       }
     }
 

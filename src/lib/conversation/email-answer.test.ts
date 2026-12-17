@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { salvageEmail, resolveEmail, isNoEmailAnswer } from './email-answer'
+import {
+  salvageEmail,
+  resolveEmail,
+  isNoEmailAnswer,
+  bareEmailLocalPart,
+  buildEmailDomainSuggestion,
+  emailFromCallback,
+  NO_EMAIL_HELP,
+  CREATE_EMAIL_LINKS,
+} from './email-answer'
 
 describe('salvageEmail', () => {
   it('passes a clean address through (lowercased)', () => {
@@ -86,5 +95,72 @@ describe('isNoEmailAnswer', () => {
     expect(isNoEmailAnswer('no')).toBe(false)
     expect(isNoEmailAnswer('Managua')).toBe(false)
     expect(isNoEmailAnswer('no me gusta')).toBe(false)
+  })
+})
+
+describe('bareEmailLocalPart', () => {
+  it('returns the user part typed without a domain', () => {
+    expect(bareEmailLocalPart('juanperez')).toBe('juanperez')
+    expect(bareEmailLocalPart('Juan.Perez89')).toBe('juan.perez89')
+    expect(bareEmailLocalPart('juanperez@')).toBe('juanperez')
+    expect(bareEmailLocalPart('juanperez @')).toBe('juanperez')
+    expect(bareEmailLocalPart('mi correo es juanperez')).toBe('juanperez')
+    expect(bareEmailLocalPart('Correo: ana_lopez')).toBe('ana_lopez')
+  })
+
+  it('ignores replies that are not a user part', () => {
+    expect(bareEmailLocalPart('')).toBeNull()
+    expect(bareEmailLocalPart('no')).toBeNull()
+    expect(bareEmailLocalPart('hola')).toBeNull()
+    expect(bareEmailLocalPart('gmail')).toBeNull()
+    expect(bareEmailLocalPart('5512345678')).toBeNull()
+    expect(bareEmailLocalPart('Juan Perez')).toBeNull()
+    expect(bareEmailLocalPart('no me acuerdo')).toBeNull()
+    expect(bareEmailLocalPart('juan@gmail.com')).toBeNull()
+    expect(bareEmailLocalPart('juan@gm')).toBeNull()
+  })
+})
+
+describe('buildEmailDomainSuggestion', () => {
+  it('spells out each candidate and offers a short button per domain', () => {
+    const { text, buttons } = buildEmailDomainSuggestion('juanperez')
+    expect(text).toContain('juanperez@gmail.com')
+    expect(text).toContain('juanperez@hotmail.com')
+    expect(text).toContain('juanperez@outlook.com')
+    expect(text).not.toContain('yahoo')
+    expect(text).toContain('Sin un correo válido no podemos continuar')
+    expect(buttons.flat()).toEqual([
+      { text: '@gmail.com', callback_data: 'email:juanperez@gmail.com' },
+      { text: '@hotmail.com', callback_data: 'email:juanperez@hotmail.com' },
+      { text: '@outlook.com', callback_data: 'email:juanperez@outlook.com' },
+    ])
+    for (const b of buttons.flat()) expect(b.text.length).toBeLessThanOrEqual(20)
+  })
+
+  it('drops the buttons when a callback would pass 64 bytes, keeping the text', () => {
+    const local = 'a'.repeat(60)
+    const { text, buttons } = buildEmailDomainSuggestion(local)
+    expect(buttons).toEqual([])
+    expect(text).toContain(`${local}@gmail.com`)
+  })
+})
+
+describe('emailFromCallback', () => {
+  it('reads the address from a suggestion tap', () => {
+    expect(emailFromCallback('email:juanperez@gmail.com')).toBe('juanperez@gmail.com')
+  })
+
+  it('returns null for other callbacks or a broken address', () => {
+    expect(emailFromCallback(undefined)).toBeNull()
+    expect(emailFromCallback('gender:Masculino')).toBeNull()
+    expect(emailFromCallback('email:not-an-address')).toBeNull()
+  })
+})
+
+describe('NO_EMAIL_HELP', () => {
+  it('says the registration cannot go on without an email and links sign-up pages', () => {
+    expect(NO_EMAIL_HELP).toContain('sin un correo no podemos completar tu inscripción')
+    expect(NO_EMAIL_HELP).toContain(CREATE_EMAIL_LINKS.gmail)
+    expect(NO_EMAIL_HELP).toContain(CREATE_EMAIL_LINKS.outlook)
   })
 })

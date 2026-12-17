@@ -6,10 +6,10 @@ const { dbMock, publishJSON, messagesDelete, countOutboundSinceLastInbound } = v
   messagesDelete: vi.fn(),
   countOutboundSinceLastInbound: vi.fn().mockResolvedValue(0),
 }))
-// Recontact is OFF in prod (MAX_REENGAGEMENT_ATTEMPTS = 0). The nudge path it replaced
-// still exists and must keep working if it's ever switched back on, so the flag is made
-// togglable here instead of letting the prod value delete that coverage. Read through a
-// getter so each access inside scheduleRecontact sees the current value.
+// Recontact is ON in prod for phase 1 only (MAX_REENGAGEMENT_ATTEMPTS = 1,
+// RECONTACT_PHASES = {1}). The fully-off regime (0) must keep working too, so the flag is
+// togglable here. Read through a getter so each access inside scheduleRecontact sees the
+// current value.
 const regime = vi.hoisted(() => ({ recontactDisabled: false }))
 vi.mock('./constants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./constants')>()
@@ -180,9 +180,11 @@ describe('scheduleRecontact', () => {
     expect(publishJSON).not.toHaveBeenCalled()
   })
 
-  it('cancels any existing recontact job, then schedules attempt 1 under the freshly-read phase', async () => {
+  it('cancels any existing recontact job, then schedules the 2h nudge for a consenting phase-1 lead', async () => {
     dbMock.select
-      .mockReturnValueOnce(selectChain([{ leadStatus: 'link_sent', currentPhase: 2 }])) // fresh lead lookup
+      .mockReturnValueOnce(
+        selectChain([{ leadStatus: 'incomplete', currentPhase: 1, reEngagementConsentAccepted: true }]),
+      ) // fresh lead lookup
       .mockReturnValueOnce(selectChain([{ id: 'stale-row', qstashMessageId: 'stale-msg', outcome: null }])) // cancelPendingRecontact
     const updateCaptured: Record<string, unknown>[] = []
     dbMock.update.mockReturnValue(updateChain(updateCaptured))
@@ -193,26 +195,68 @@ describe('scheduleRecontact', () => {
 
     // The stale job gets cancelled first...
     expect(messagesDelete).toHaveBeenCalledWith('stale-msg')
-    // ...then a fresh one is scheduled under phase 2 (not whatever phase the caller
-    // might have had cached), attempt 1.
-    expect(insertCaptured.values).toMatchObject({ leadId: 'lead-1', phase: 2, attemptNumber: 1, action: 're-engage' })
+    // ...then attempt 1 is scheduled under the freshly-read phase, 2 hours out.
+    expect(insertCaptured.values).toMatchObject({ leadId: 'lead-1', phase: 1, attemptNumber: 1, action: 're-engage' })
+    expect(publishJSON.mock.calls[0][0]).toMatchObject({ delay: 7200, body: { action: 're-engage' } })
   })
 
-  it('cancels without scheduling when the lead is buried in unanswered outbound (>= ceiling)', async () => {
+  it('closes out phase 2 and phase 4 leads silently — the nudge is phase 1 only', async () => {
+    for (const [leadStatus, currentPhase] of [
+      ['link_sent', 2],
+      ['code_delivered_registered', 4],
+    ] as const) {
+      vi.clearAllMocks()
+      dbMock.select
+        .mockReturnValueOnce(selectChain([{ leadStatus, currentPhase, reEngagementConsentAccepted: true }]))
+        .mockReturnValueOnce(selectChain([]))
+      dbMock.update.mockReturnValue(updateChain([]))
+      const insertCaptured: { values?: Record<string, unknown> } = {}
+      dbMock.insert.mockReturnValue(insertChain(insertCaptured))
+
+      await scheduleRecontact('lead-1', 'corr-1')
+
+      expect(insertCaptured.values).toMatchObject({ phase: currentPhase, attemptNumber: 97, action: 'silent_abandon' })
+      expect(publishJSON).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('closes out a phase-1 lead silently when they did not accept being recontacted', async () => {
     dbMock.select
-      .mockReturnValueOnce(selectChain([{ leadStatus: 'link_sent', currentPhase: 2 }])) // fresh lead lookup
-      .mockReturnValueOnce(selectChain([])) // cancelPendingRecontact's row lookup
+      .mockReturnValueOnce(
+        selectChain([{ leadStatus: 'incomplete', currentPhase: 1, reEngagementConsentAccepted: false }]),
+      )
+      .mockReturnValueOnce(selectChain([]))
+    dbMock.update.mockReturnValue(updateChain([]))
+    const insertCaptured: { values?: Record<string, unknown> } = {}
+    dbMock.insert.mockReturnValue(insertChain(insertCaptured))
+
+    await scheduleRecontact('lead-1', 'corr-1')
+
+    expect(insertCaptured.values).toMatchObject({ action: 'silent_abandon' })
+  })
+
+  it('closes out silently instead of nudging a lead buried in unanswered outbound (>= ceiling)', async () => {
+    dbMock.select
+      .mockReturnValueOnce(
+        selectChain([{ leadStatus: 'incomplete', currentPhase: 1, reEngagementConsentAccepted: true }]),
+      )
+      .mockReturnValueOnce(selectChain([]))
+    dbMock.update.mockReturnValue(updateChain([]))
+    const insertCaptured: { values?: Record<string, unknown> } = {}
+    dbMock.insert.mockReturnValue(insertChain(insertCaptured))
     countOutboundSinceLastInbound.mockResolvedValue(4) // REENGAGE_OUTBOUND_CEILING
 
     await scheduleRecontact('lead-1', 'corr-1')
 
-    expect(dbMock.insert).not.toHaveBeenCalled()
-    expect(publishJSON).not.toHaveBeenCalled()
+    expect(insertCaptured.values).toMatchObject({ action: 'silent_abandon' })
+    expect(publishJSON.mock.calls[0][0]).toMatchObject({ body: { action: 'silent_abandon' } })
   })
 
-  it('still schedules when the outbound streak is below the ceiling', async () => {
+  it('still nudges when the outbound streak is below the ceiling', async () => {
     dbMock.select
-      .mockReturnValueOnce(selectChain([{ leadStatus: 'link_sent', currentPhase: 2 }]))
+      .mockReturnValueOnce(
+        selectChain([{ leadStatus: 'incomplete', currentPhase: 1, reEngagementConsentAccepted: true }]),
+      )
       .mockReturnValueOnce(selectChain([]))
     dbMock.update.mockReturnValue(updateChain([]))
     const insertCaptured: { values?: Record<string, unknown> } = {}
@@ -234,7 +278,7 @@ describe('scheduleRecontact', () => {
   })
 })
 
-// The prod regime since 2026-09-16 — no nudges at all (audit §3, Meta spam alert).
+// Recontact fully off (the prod regime 2026-09-16 → 2026-12-16, Meta spam alert).
 describe('scheduleRecontact — recontact disabled (MAX_REENGAGEMENT_ATTEMPTS = 0)', () => {
   beforeEach(() => {
     regime.recontactDisabled = true

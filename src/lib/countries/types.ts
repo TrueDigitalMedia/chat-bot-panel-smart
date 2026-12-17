@@ -43,6 +43,12 @@ export interface CountryConfig {
   geoHierarchy: GeoHierarchy
   /** Inserted between SHARED_PREFIX and SHARED_SUFFIX in the resolved survey. */
   scoringQuestions: readonly SurveyQuestion[]
+  /**
+   * Per-country wording for shared survey questions, keyed by fieldName. Replaces the
+   * question text only — buttons, order and capture stay shared. Applied by
+   * resolveSurveyQuestions (survey-plan.ts).
+   */
+  questionTextOverrides?: Readonly<Partial<Record<string, string>>>
   /** Sensitive-industry screening options for the conflict-of-interest question. */
   screeningIndustries: readonly InlineKeyboardButton[][]
   /**

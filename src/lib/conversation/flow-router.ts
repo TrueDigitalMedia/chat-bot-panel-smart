@@ -27,6 +27,8 @@ const BUTTON_PREFIXES = [
   'domesticHelp:', 'shoppingFrequency:', 'contactChannel:', 'contactSchedule:',
   'isPregnant:', 'hasBabyUnder3:', 'householdSize:', 'bedrooms:',
   'correct:',
+  // Email domain-suggestion buttons ("email:juan@gmail.com") — see email-answer.ts.
+  'email:',
   // Ecuador NSE button questions (spec 014 / flujo_kantar_ecuador.md)
   'conflictOfInterest:', 'healthInsurancePsh:', 'monthlyIncome:', 'dwellingFinishes:',
   'floorMaterial:', 'vehicleCount:', 'occupationPsh:', 'internetAccess:',

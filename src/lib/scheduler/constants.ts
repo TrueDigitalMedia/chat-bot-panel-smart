@@ -10,7 +10,7 @@ export const REGISTRATION_CODE_TIMEOUT_ATTEMPT_NUMBER = 95
 // Keep the running total under 24h so every nudge lands inside WhatsApp's
 // customer-service window.
 export const REENGAGEMENT_CADENCE_SECONDS = [
-  4500,   // attempt 1 — 75 minutes
+  7200,   // attempt 1 — 2 hours (was 75 minutes before recontact was switched off)
   25200,  // attempt 2 — 7 hours
   43200,  // attempt 3 — 12 hours
 ] as const
@@ -18,12 +18,11 @@ export const REENGAGEMENT_CADENCE_SECONDS = [
 /**
  * The single knob for how many recontact nudges the bot sends before giving up.
  *
- * **Currently 0 — recontact is off.** Nobody gets an unsolicited nudge; a lead who goes
- * quiet is closed out silently by the `silent_abandon` job below (no message sent) so
- * the funnel still distinguishes "in progress" from "dropped off". Set 2026-09-16 in
- * response to the Meta "Sending spam" alert: every nudge is a MARKETING-category template
- * to someone who already stopped replying, which is the highest block/report-rate
- * message we send. See `docs/whatsapp/auditoria-alerta-spam-2026-09-16.md`.
+ * **Currently 1 — a single nudge, phase 1 only (RECONTACT_PHASES).** Turned back on
+ * 2026-12-16 after being off since 2026-09-16 (Meta "Sending spam" alert — see
+ * `docs/whatsapp/auditoria-alerta-spam-2026-09-16.md`): one nudge 2h after the lead goes
+ * quiet in the survey, then RE_ENGAGEMENT_FINAL_TIMEOUT_SECONDS (12h) before abandoning —
+ * ~14h in total, inside the 24h window. Phases 2 and 4 keep the silent close-out.
  *
  * Values:
  *   0                      → no nudges at all; scheduleRecontact arms silent_abandon.
@@ -31,11 +30,19 @@ export const REENGAGEMENT_CADENCE_SECONDS = [
  *                            before abandoning.
  *
  * To go above REENGAGEMENT_CADENCE_SECONDS.length, first add matching entries to that
- * array and to getFallbackMessage in scheduler/messages.ts. Raising it above 0 at all is
- * a policy decision, not just a tuning one — the a2/a3 templates were deleted from Meta
- * on 2026-09-16, so anything above 1 also needs templates recreated and re-approved.
+ * array and to getFallbackMessage in scheduler/messages.ts. Anything above 1 also needs
+ * the a2/a3 templates recreated and re-approved — they were deleted from Meta on
+ * 2026-09-16.
  */
-export const MAX_REENGAGEMENT_ATTEMPTS = 0
+export const MAX_REENGAGEMENT_ATTEMPTS: number = 1
+
+/**
+ * Phases that get the recontact nudge while recontact is on. Every other phase is closed
+ * out silently (silent_abandon), exactly as when recontact is off. Phase 1 only: the
+ * survey is where leads drop off mid-flow; phase 2 ("download the app") and phase 4
+ * (Ficha Hogar) stay without an unsolicited message.
+ */
+export const RECONTACT_PHASES: ReadonlySet<number> = new Set([1])
 
 if (
   MAX_REENGAGEMENT_ATTEMPTS < 0 ||
@@ -72,13 +79,12 @@ export const RE_ENGAGEMENT_TIMEOUT_ATTEMPT_NUMBER = 96
 export const SILENT_ABANDON_ATTEMPT_NUMBER = 97
 
 /**
- * How long a lead can stay idle before the silent close-out marks them abandoned, when
- * recontact is disabled. Deliberately the same total wall-clock as the old nudge path
- * (first-nudge delay 75m + RE_ENGAGEMENT_FINAL_TIMEOUT_SECONDS 12h) so turning recontact
- * off changes *what the lead receives* — nothing — without shifting when the funnel
- * considers them dropped off, keeping the before/after numbers comparable.
+ * How long a lead can stay idle before the silent close-out marks them abandoned (every
+ * phase without the nudge). 13h15m — the wall-clock of the original nudge path (75m to
+ * the nudge + RE_ENGAGEMENT_FINAL_TIMEOUT_SECONDS 12h), fixed here as a number so moving
+ * the phase-1 nudge to 2h does not also shift when phases 2 and 4 count as dropped off.
  */
-export const SILENT_ABANDON_DELAY_SECONDS = REENGAGEMENT_CADENCE_SECONDS[0] + 43200 // 13h15m
+export const SILENT_ABANDON_DELAY_SECONDS = 4500 + 43200 // 13h15m
 
 // How long to wait, after sending the re-engagement nudge (with its own
 // Continue/Stop buttons), before giving up on a lead who never taps either one. Must
