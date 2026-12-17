@@ -41,6 +41,8 @@ export interface TemplateConfig {
   buttons?: TemplateButton[]
   /** Twilio Content variable numbers this body references, e.g. ['1'] for {{1}}. */
   variables?: string[]
+  /** Realistic example value per variable for Meta's reviewers (default: 'sample'). */
+  variableSamples?: Record<string, string>
   /** Present only for category 'AUTHENTICATION' — selects the whatsapp/authentication content type. */
   authentication?: AuthenticationConfig
 }
@@ -159,11 +161,13 @@ export const TEMPLATES: TemplateConfig[] = [
   },
   // Internal ops alert to the admins in ALERT_WHATSAPP_TO (api/jobs/ops-health). A
   // template so it reaches an admin who hasn't written to the bot in the last 24h; the
-  // job flattens the alert text into {{1}} (no newlines allowed in variables).
+  // job flattens the alert text into {{1}} (no newlines allowed in variables). Meta
+  // rejects a body that starts or ends with a variable, hence the fixed closing line.
   {
     logicalId: 'ops_alert',
     category: 'UTILITY',
-    body: 'Alerta del sistema PanelSmart: {{1}}',
+    body: 'Alerta del sistema PanelSmart: {{1}}\n\nRevisa el panel de administración para más detalles.',
     variables: ['1'],
+    variableSamples: { '1': 'IA: 60 de 300 llamadas fallaron (20%) en los últimos 20 min.' },
   },
 ]
