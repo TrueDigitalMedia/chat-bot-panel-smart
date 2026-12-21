@@ -35,6 +35,7 @@ vi.mock('@upstash/qstash', () => ({
 }))
 
 import {
+  deduplicationIdFor,
   scheduleJob,
   cancelPendingJobs,
   cancelPendingRecontact,
@@ -328,5 +329,39 @@ describe('scheduleRecontact — recontact disabled (MAX_REENGAGEMENT_ATTEMPTS = 
 
     expect(dbMock.insert).not.toHaveBeenCalled()
     expect(publishJSON).not.toHaveBeenCalled()
+  })
+})
+
+describe('deduplicationIdFor', () => {
+  it('gives every arm of a re-armed recontact action its own id (QStash keeps ids 90 days)', () => {
+    for (const action of ['re-engage', 'silent_abandon', 're_engagement_timeout'] as const) {
+      const first = deduplicationIdFor('lead-1', 1, 1, action, 1000)
+      const rearm = deduplicationIdFor('lead-1', 1, 1, action, 2000)
+      expect(first).not.toBe(rearm)
+      expect(first.startsWith(`lead-1-1-1-${action}-`)).toBe(true)
+    }
+  })
+
+  it('keeps a stable id for one-shot functional jobs', () => {
+    expect(deduplicationIdFor('lead-1', 2, 0, 'request_registration_code', 1000)).toBe(
+      deduplicationIdFor('lead-1', 2, 0, 'request_registration_code', 2000),
+    )
+  })
+
+  it('a re-armed nudge is published with a fresh id each turn', async () => {
+    for (let turn = 0; turn < 2; turn++) {
+      dbMock.select
+        .mockReturnValueOnce(
+          selectChain([{ leadStatus: 'incomplete', currentPhase: 1, reEngagementConsentAccepted: true }]),
+        )
+        .mockReturnValueOnce(selectChain([]))
+      dbMock.update.mockReturnValue(updateChain([]))
+      dbMock.insert.mockReturnValue(insertChain({}))
+      await scheduleRecontact('lead-1', 'corr-1')
+      await new Promise((r) => setTimeout(r, 2))
+    }
+    const ids = publishJSON.mock.calls.map((c) => (c[0] as { deduplicationId: string }).deduplicationId)
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).not.toBe(ids[1])
   })
 })

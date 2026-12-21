@@ -32,6 +32,32 @@ export interface JobPayload {
     | 'silent_abandon'
 }
 
+/**
+ * Actions re-armed on every turn (scheduleRecontact cancels the pending one and publishes
+ * a fresh one) or once per nudge cycle. QStash keeps deduplication ids for 90 days and
+ * silently drops ("accepted but not enqueued") any later publish with the same id — so a
+ * fixed `lead-phase-attempt-action` id meant only the FIRST arm ever existed: the next
+ * turn cancelled it and every re-arm after that was dropped. 2026-12-17→21: 167 phase-1
+ * nudges and 388 silent close-outs never fired that way. These ids carry the arm time so
+ * each arm is a new message; a duplicate *delivery* is still caught by claimSchedule.
+ */
+const REARMED_ACTIONS: ReadonlySet<JobPayload['action']> = new Set([
+  're-engage',
+  'silent_abandon',
+  're_engagement_timeout',
+])
+
+export function deduplicationIdFor(
+  leadId: string,
+  phase: number,
+  attemptNumber: number,
+  action: JobPayload['action'],
+  now: number = Date.now(),
+): string {
+  const base = `${leadId}-${phase}-${attemptNumber}-${action}`
+  return REARMED_ACTIONS.has(action) ? `${base}-${now}` : base
+}
+
 export async function scheduleJob(
   leadId: string,
   phase: number,
@@ -50,7 +76,7 @@ export async function scheduleJob(
     url: `${baseUrl}/api/jobs/re-engage`,
     body: payload,
     delay: delaySeconds,
-    deduplicationId: `${leadId}-${phase}-${attemptNumber}-${action}`,
+    deduplicationId: deduplicationIdFor(leadId, phase, attemptNumber, action),
   })
 
   const messageId = result.messageId
